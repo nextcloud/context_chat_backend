@@ -11,6 +11,9 @@ from io import BytesIO
 import docx2txt
 from epub2txt import epub2txt
 from langchain_unstructured import UnstructuredLoader
+from odf import teletype
+from odf.opendocument import load as load_odf
+from odf.table import Table, TableCell, TableRow
 from odfdo import Document
 from pandas import read_csv, read_excel
 from pypdf import PdfReader
@@ -73,6 +76,20 @@ def _load_xlsx(file: BytesIO) -> str:
 	return read_excel(file, na_filter=False).to_string(header=False, na_rep='')
 
 
+def _load_ods(file: BytesIO) -> str:
+	# the pandas ODF reader casts time/duration cells through pd.Timestamp, which
+	# fails on non-date values like a bare timezone ("-08:00", Google exports);
+	# extracting the rendered cell text keeps one bad cell from failing the file
+	doc = load_odf(file)
+	lines = []
+	for table in doc.spreadsheet.getElementsByType(Table):
+		for row in table.getElementsByType(TableRow):
+			line = ' '.join(teletype.extractText(cell) for cell in row.getElementsByType(TableCell))
+			if line.strip():
+				lines.append(line)
+	return '\n'.join(lines)
+
+
 def _load_email(file: BytesIO, ext: str = 'eml') -> str:
 	# NOTE: msg format is not tested
 	if ext not in ['eml', 'msg']:
@@ -104,7 +121,7 @@ _loader_map = {
 	'application/vnd.ms-powerpoint': _load_ppt_x,
 	'application/vnd.openxmlformats-officedocument.presentationml.presentation': _load_ppt_x,
 	'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': _load_xlsx,
-	'application/vnd.oasis.opendocument.spreadsheet': _load_xlsx,
+	'application/vnd.oasis.opendocument.spreadsheet': _load_ods,
 	'application/vnd.ms-excel.sheet.macroEnabled.12': _load_xlsx,
 	'application/vnd.oasis.opendocument.text': _load_odt,
 	'text/rtf': _load_rtf,
