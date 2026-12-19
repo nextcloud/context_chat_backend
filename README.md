@@ -112,6 +112,8 @@ This is a file copied from one of the two configurations (config.cpu.yaml or con
 The default way is to spawn an embedding server backed by llama.cpp, where the local model runs on either CPU or GPU. The other option is to use a remote model from a OpenAI-compatible API.
 The configuration for the remote model can be done in the `embedding` section of the config file or environment variables can be set during the deployment of the app. The environment variables override the config. See the [Scaling section](https://docs.nextcloud.com/server/latest/admin_manual/ai/app_context_chat.html#scaling) in the admin docs for more details.
 
+When you set `CC_EM_BASE_URL` or enable `embedding.remote_service` in `config.yaml`, initialization skips the local GGUF embedding model. The backend still downloads the GPT-2 tokenizer files to estimate query lengths. Set `CC_DOWNLOAD_MODELS_FROM_HF=false` only if you supply the required files yourself.
+
 ## Repair
 v2.1.0 introduces repair steps. These run on app startup.
 
