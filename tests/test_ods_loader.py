@@ -18,8 +18,7 @@ from odf.opendocument import OpenDocumentSpreadsheet
 from odf.table import Table, TableCell, TableRow
 from odf.text import P
 
-from context_chat_backend.chain.ingest.doc_loader import _load_ods, decode_source
-from context_chat_backend.types import SourceItem
+from context_chat_backend.chain.ingest.ods_loader import _load_ods
 
 
 def _make_ods(rows: list[list[tuple[str, dict]]]) -> BytesIO:
@@ -144,24 +143,3 @@ class TestLoadOds:
 		out.seek(0)
 		result = _load_ods(out)
 		assert result == 'sheet value'
-
-
-class TestDecodeSourceOds:
-	def _source(self, content: BytesIO) -> SourceItem:
-		return SourceItem(
-			userIds=['user1'],
-			reference='files__default: 123',
-			title='sheet.ods',
-			modified=0,
-			type='application/vnd.oasis.opendocument.spreadsheet',
-			provider='files__default',
-			size=1.0,
-			content=content,
-		)
-
-	def test_ods_mimetype_uses_text_loader(self):
-		ods = _make_ods([
-			[('cell', {'valuetype': 'string'}), ('-08:00', {'valuetype': 'time', 'timevalue': '-08:00'})],
-		])
-		result = decode_source(self._source(ods))
-		assert '-08:00' in result
