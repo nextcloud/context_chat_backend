@@ -128,6 +128,19 @@ def test_drop_orphaned_chunks_batches_large_id_lists(monkeypatch):
 	assert len(delete_calls) == 3
 
 
+def test_drop_orphaned_chunks_keeps_ids_still_referenced_by_documents():
+	'''If the document commit succeeded server-side while its response was
+	lost, the chunks are still referenced and must not be deleted.'''
+	vectordb, session, _client = _make_vectordb()
+
+	vectordb._drop_orphaned_chunks(['chunk-1'])
+
+	delete_stmt = session.execute.call_args_list[0].args[0]
+	sql = str(delete_stmt.compile(compile_kwargs={'literal_binds': False}))
+	assert 'NOT IN' in sql.upper()
+	assert 'UNNEST' in sql.upper()
+
+
 def test_drop_orphaned_chunks_noop_on_empty_list():
 	vectordb, session, _client = _make_vectordb()
 

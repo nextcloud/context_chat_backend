@@ -283,11 +283,17 @@ class VectorDB(BaseVectorDB):
 				# PendingRollbackError until it is rolled back
 				session.rollback()
 				collection = self.client.get_collection(session)
+				# a commit may have succeeded server-side while its response
+				# was lost: never delete chunks a document row still references
+				still_referenced = sa.select(
+					sa.cast(sa.func.unnest(DocumentsStore.chunks), sa.String)
+				)
 				for i in range(0, len(chunk_ids), PG_BATCH_SIZE):
 					session.execute(
 						sa.delete(self.client.EmbeddingStore)
 						.filter(self.client.EmbeddingStore.collection_id == collection.uuid)
 						.filter(self.client.EmbeddingStore.id.in_(chunk_ids[i:i+PG_BATCH_SIZE]))
+						.filter(~self.client.EmbeddingStore.id.in_(still_referenced))
 					)
 				session.commit()
 		except Exception:
