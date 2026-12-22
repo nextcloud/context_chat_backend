@@ -58,13 +58,13 @@ jobs:
         with:
           python-version: '3.13'
 
+      # The tests only need the packages the vector store module and its test
+      # pull in; the heavy ML runtime requirements are deliberately not
+      # installed here.
       - name: Install dependencies
         run: |
-          pip install --upgrade pip setuptools wheel
-          # use the cpu version of torch to not run out of space
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          sed -Ei '/^(torch|torchvision)[[:space:]]*[><=~!]/d' requirements.txt
-          pip install -r requirements_dev.txt
+          pip install --upgrade pip
+          pip install pytest sqlalchemy 'psycopg[binary]' langchain-postgres langchain-core fastapi python-dotenv pydantic
 
       - name: Run unit tests
         run: pytest
