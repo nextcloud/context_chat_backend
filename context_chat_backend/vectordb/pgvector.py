@@ -165,11 +165,11 @@ class VectorDB(BaseVectorDB):
 
 		with self.session_maker() as session:
 			for php_db_id, indoc in indocuments.items():
+				chunk_ids = []
 				try:
 					# query paramerters limitation in postgres is 65535 (https://www.postgresql.org/docs/current/limits.html)
 					# so we chunk the documents into (5 values * 10k) chunks
 					# change the chunk size when there are more inserted values per document
-					chunk_ids = []
 					total_chunks = len(indoc.documents)
 					num_batches = max(1, -(-total_chunks // batch_size))  # ceiling division
 					logger.debug(
@@ -199,9 +199,16 @@ class VectorDB(BaseVectorDB):
 					session.add(doc)
 					try:
 						session.commit()
+						# the docs row now references the chunks
+						chunk_ids = []
 					except sa.exc.IntegrityError as ie:  # pyright: ignore[reportAttributeAccessIssue]
 						if not isinstance(ie.orig, psycopg.errors.UniqueViolation):
 							raise
+
+						# the row already exists: the chunks written above have no owner
+						session.rollback()
+						self._drop_orphaned_chunks(indoc.source_id, chunk_ids)
+						chunk_ids = []
 
 						# it's already in the db, continue updating the access
 						logger.debug(
@@ -258,8 +265,39 @@ class VectorDB(BaseVectorDB):
 						retryable=True,
 					)
 					continue
+				finally:
+					# embedding rows are committed by the vector store client before
+					# the docs row that references them; any exit that did not reach a
+					# committed docs row leaves them unreferenced
+					self._drop_orphaned_chunks(indoc.source_id, chunk_ids)
 
 		return results
+
+	def _drop_orphaned_chunks(self, source_id: str, chunk_ids: list[str]) -> None:
+		if not chunk_ids:
+			return
+		try:
+			with self.session_maker() as session:
+				# the session maker is thread-scoped: this may return the
+				# session whose commit just failed, which answers queries with
+				# PendingRollbackError until it is rolled back
+				session.rollback()
+				collection = self.client.get_collection(session)
+				# a commit may have succeeded server-side while its response
+				# was lost: never delete chunks a document row still references
+				still_referenced = sa.select(
+					sa.cast(sa.func.unnest(DocumentsStore.chunks), sa.String)
+				).filter(DocumentsStore.source_id == source_id)
+				for i in range(0, len(chunk_ids), PG_BATCH_SIZE):
+					session.execute(
+						sa.delete(self.client.EmbeddingStore)
+						.filter(self.client.EmbeddingStore.collection_id == collection.uuid)
+						.filter(self.client.EmbeddingStore.id.in_(chunk_ids[i:i+PG_BATCH_SIZE]))
+						.filter(~self.client.EmbeddingStore.id.in_(still_referenced))
+					)
+				session.commit()
+		except Exception:
+			logger.warning('Failed to remove orphaned embedding chunks', exc_info=True)
 
 	@timed
 	def check_sources(self, sources: Mapping[int, SourceItem | ReceivedFileItem]) -> tuple[list[str], list[str]]:
