@@ -49,7 +49,7 @@ def _unique_violation() -> sa.exc.IntegrityError:
 
 
 def _drop_calls(drop_mock: MagicMock) -> list[list[str]]:
-	return [call.args[0] for call in drop_mock.call_args_list]
+	return [call.args[1] for call in drop_mock.call_args_list]
 
 
 def test_committed_document_drops_nothing():
@@ -99,7 +99,7 @@ def test_failed_batch_drops_the_written_chunks(monkeypatch):
 def test_drop_orphaned_chunks_deletes_and_commits():
 	vectordb, session, _client = _make_vectordb()
 
-	vectordb._drop_orphaned_chunks(['chunk-1', 'chunk-2'])
+	vectordb._drop_orphaned_chunks('files:test', ['chunk-1', 'chunk-2'])
 
 	delete_calls = [c.args[0] for c in session.execute.call_args_list]
 	assert len(delete_calls) == 1
@@ -112,7 +112,7 @@ def test_drop_orphaned_chunks_recovers_a_failed_session():
 	session unusable until it is rolled back.'''
 	vectordb, session, _client = _make_vectordb()
 
-	vectordb._drop_orphaned_chunks(['chunk-1'])
+	vectordb._drop_orphaned_chunks('files:test', ['chunk-1'])
 
 	session.rollback.assert_called_once()
 
@@ -122,7 +122,7 @@ def test_drop_orphaned_chunks_batches_large_id_lists(monkeypatch):
 	monkeypatch.setattr('context_chat_backend.vectordb.pgvector.PG_BATCH_SIZE', 2)
 	vectordb, session, _client = _make_vectordb()
 
-	vectordb._drop_orphaned_chunks(['c1', 'c2', 'c3', 'c4', 'c5'])
+	vectordb._drop_orphaned_chunks('files:test', ['c1', 'c2', 'c3', 'c4', 'c5'])
 
 	delete_calls = [c.args[0] for c in session.execute.call_args_list]
 	assert len(delete_calls) == 3
@@ -133,17 +133,20 @@ def test_drop_orphaned_chunks_keeps_ids_still_referenced_by_documents():
 	lost, the chunks are still referenced and must not be deleted.'''
 	vectordb, session, _client = _make_vectordb()
 
-	vectordb._drop_orphaned_chunks(['chunk-1'])
+	vectordb._drop_orphaned_chunks('files:test', ['chunk-1'])
 
 	delete_stmt = session.execute.call_args_list[0].args[0]
 	sql = str(delete_stmt.compile(compile_kwargs={'literal_binds': False}))
 	assert 'NOT IN' in sql.upper()
 	assert 'UNNEST' in sql.upper()
+	# the reference lookup must be bounded to this source's document row,
+	# not expanded over the whole index
+	assert 'source_id' in sql
 
 
 def test_drop_orphaned_chunks_noop_on_empty_list():
 	vectordb, session, _client = _make_vectordb()
 
-	vectordb._drop_orphaned_chunks([])
+	vectordb._drop_orphaned_chunks('files:test', [])
 
 	session.execute.assert_not_called()
