@@ -278,12 +278,17 @@ class VectorDB(BaseVectorDB):
 			return
 		try:
 			with self.session_maker() as session:
+				# the session maker is thread-scoped: this may return the
+				# session whose commit just failed, which answers queries with
+				# PendingRollbackError until it is rolled back
+				session.rollback()
 				collection = self.client.get_collection(session)
-				session.execute(
-					sa.delete(self.client.EmbeddingStore)
-					.filter(self.client.EmbeddingStore.collection_id == collection.uuid)
-					.filter(self.client.EmbeddingStore.id.in_(chunk_ids))
-				)
+				for i in range(0, len(chunk_ids), PG_BATCH_SIZE):
+					session.execute(
+						sa.delete(self.client.EmbeddingStore)
+						.filter(self.client.EmbeddingStore.collection_id == collection.uuid)
+						.filter(self.client.EmbeddingStore.id.in_(chunk_ids[i:i+PG_BATCH_SIZE]))
+					)
 				session.commit()
 		except Exception:
 			logger.warning('Failed to remove orphaned embedding chunks', exc_info=True)

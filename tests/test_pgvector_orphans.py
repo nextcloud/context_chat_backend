@@ -74,7 +74,8 @@ def test_unique_violation_drops_the_new_chunks():
 	results = vectordb.add_indocuments({1: _indoc('files:1', 2)})
 
 	assert results[1] is None
-	session.rollback.assert_called_once()
+	# once in the UniqueViolation handler, once at the top of orphan cleanup
+	assert session.rollback.call_count == 2
 	assert ['chunk-1', 'chunk-2'] in _drop_calls(drop_mock)
 
 
@@ -104,6 +105,27 @@ def test_drop_orphaned_chunks_deletes_and_commits():
 	assert len(delete_calls) == 1
 	assert isinstance(delete_calls[0], sa.sql.dml.Delete)
 	session.commit.assert_called_once()
+
+
+def test_drop_orphaned_chunks_recovers_a_failed_session():
+	'''The session maker is thread-scoped: a failed commit leaves the shared
+	session unusable until it is rolled back.'''
+	vectordb, session, _client = _make_vectordb()
+
+	vectordb._drop_orphaned_chunks(['chunk-1'])
+
+	session.rollback.assert_called_once()
+
+
+def test_drop_orphaned_chunks_batches_large_id_lists(monkeypatch):
+	'''The delete must stay under the 65535 bind-parameter limit.'''
+	monkeypatch.setattr('context_chat_backend.vectordb.pgvector.PG_BATCH_SIZE', 2)
+	vectordb, session, _client = _make_vectordb()
+
+	vectordb._drop_orphaned_chunks(['c1', 'c2', 'c3', 'c4', 'c5'])
+
+	delete_calls = [c.args[0] for c in session.execute.call_args_list]
+	assert len(delete_calls) == 3
 
 
 def test_drop_orphaned_chunks_noop_on_empty_list():
