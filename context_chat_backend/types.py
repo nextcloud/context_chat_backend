@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
+import logging
 import re
 from collections.abc import Mapping
 from enum import StrEnum
@@ -13,6 +14,7 @@ from pydantic import (
 	AfterValidator,
 	BaseModel,
 	Discriminator,
+	TypeAdapter,
 	ValidationError,
 	computed_field,
 	field_validator,
@@ -398,3 +400,24 @@ ActionsQueueItem = Annotated[
 
 class ActionsQueueItems(BaseModel):
 	actions: Mapping[int, ActionsQueueItem]
+
+
+_ACTION_ITEM_ADAPTER = TypeAdapter(ActionsQueueItem)
+_logger = logging.getLogger('ccb.types')
+
+
+def parse_action_items(response: Any) -> tuple[dict[int, ActionsQueueItem], list[int]]:
+	'''
+	Validates each queued action individually instead of the whole batch at
+	once: a single malformed row must not stall the queue — it can never be
+	dispatched, so its id is returned to be acknowledged and dropped.
+	'''
+	items: dict[int, ActionsQueueItem] = {}
+	invalid_ids: list[int] = []
+	for db_id, raw_item in (response.get('actions') or {}).items():
+		try:
+			items[int(db_id)] = _ACTION_ITEM_ADAPTER.validate_python(raw_item)
+		except (ValidationError, ValueError):
+			_logger.warning('Dropping malformed actions queue item', extra={ 'db_id': db_id })
+			invalid_ids.append(int(db_id))
+	return items, invalid_ids
