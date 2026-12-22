@@ -339,9 +339,10 @@ def updates_processing_thread(app_config: TConfig, app_enabled: Event) -> None:
 			THREAD_STOP_EVENT.wait(POLLING_COOLDOWN)
 			continue
 
-		# malformed rows can never be dispatched — acknowledge them so they
-		# are removed from the queue instead of stalling every poll
-		processed_event_ids = invalid_ids
+		# unparseable rows are left in the queue: their request may still be
+		# valid data (e.g. a pending deletion), so they stay for remediation
+		# rather than being acknowledged and silently dropped
+		processed_event_ids = []
 		errored_events = {}
 		for i, (db_id, action_item) in enumerate(action_items.items()):
 			try:

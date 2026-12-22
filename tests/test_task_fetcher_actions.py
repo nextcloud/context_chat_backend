@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 from context_chat_backend.types import ActionType, parse_action_items
 
 
@@ -5,7 +9,7 @@ def _response(actions: dict) -> dict:
 	return { 'actions': actions }
 
 
-def testparse_action_items_keeps_valid_items():
+def test_parse_action_items_keeps_valid_items():
 	response = _response({
 		'1254': {
 			'id': 1254,
@@ -21,14 +25,32 @@ def testparse_action_items_keeps_valid_items():
 	assert invalid_ids == []
 
 
-def testparse_action_items_drops_only_the_malformed_row():
-	'''A malformed action must not stall the queue: it is dropped and
-	acknowledged while the valid actions still go through.'''
+def test_parse_action_items_repairs_legacy_bookmarks_provider():
+	'''A delete_provider_id queued with the legacy bare id `bookmarks` is
+	repaired to the verified full key and dispatched normally.'''
 	response = _response({
 		'1254': {
 			'id': 1254,
 			'type': 'delete_provider_id',
 			'payload': { 'providerId': 'bookmarks' },
+		},
+	})
+
+	items, invalid_ids = parse_action_items(response)
+
+	assert list(items) == [1254]
+	assert items[1254].payload.providerId == 'bookmarks__bookmarks'
+	assert invalid_ids == []
+
+
+def test_parse_action_items_skips_only_the_malformed_row():
+	'''A malformed action must not stall the queue: it is skipped while the
+	valid actions still go through.'''
+	response = _response({
+		'1254': {
+			'id': 1254,
+			'type': 'delete_provider_id',
+			'payload': { 'providerId': 'unknownlegacyid' },
 		},
 		'1996': {
 			'id': 1996,
@@ -43,7 +65,7 @@ def testparse_action_items_drops_only_the_malformed_row():
 	assert invalid_ids == [1254]
 
 
-def testparse_action_items_drops_unknown_action_types():
+def test_parse_action_items_skips_unknown_action_types():
 	response = _response({
 		'7': { 'id': 7, 'type': 'unknown_future_action', 'payload': {} },
 	})
@@ -54,7 +76,7 @@ def testparse_action_items_drops_unknown_action_types():
 	assert invalid_ids == [7]
 
 
-def testparse_action_items_empty_queue():
+def test_parse_action_items_empty_queue():
 	items, invalid_ids = parse_action_items(_response({}))
 
 	assert items == {}
