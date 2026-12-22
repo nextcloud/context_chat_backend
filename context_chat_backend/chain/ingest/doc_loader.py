@@ -18,6 +18,7 @@ from pypdf.errors import FileNotDecryptedError as PdfFileNotDecryptedError
 from striprtf import striprtf
 
 from ...types import IndexingException, SourceItem
+from .ods_loader import _load_ods
 
 
 def _temp_file_wrapper(file: BytesIO, loader: Callable, sep: str = '\n') -> str:
@@ -104,7 +105,7 @@ _loader_map = {
 	'application/vnd.ms-powerpoint': _load_ppt_x,
 	'application/vnd.openxmlformats-officedocument.presentationml.presentation': _load_ppt_x,
 	'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': _load_xlsx,
-	'application/vnd.oasis.opendocument.spreadsheet': _load_xlsx,
+	'application/vnd.oasis.opendocument.spreadsheet': _load_ods,
 	'application/vnd.ms-excel.sheet.macroEnabled.12': _load_xlsx,
 	'application/vnd.oasis.opendocument.text': _load_odt,
 	'text/rtf': _load_rtf,
