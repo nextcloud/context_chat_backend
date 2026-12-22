@@ -13,7 +13,7 @@ cannot fail indexing.
 
 from io import BytesIO
 
-from odf.office import Annotation
+from odf.office import Annotation, Body, Spreadsheet, Text
 from odf.opendocument import OpenDocumentSpreadsheet
 from odf.table import Table, TableCell, TableRow
 from odf.text import P
@@ -117,6 +117,33 @@ class TestLoadOds:
 		result = _load_ods(out)
 		assert 'value' in result
 		assert 'comment text' not in result
+
+	def test_tables_outside_the_spreadsheet_are_not_indexed(self):
+		'''Print headers and other bodies can carry tables that are not worksheet content.'''
+		doc = OpenDocumentSpreadsheet()
+		table = Table(name='Sheet1')
+		row = TableRow()
+		cell = TableCell(valuetype='string')
+		cell.addElement(P(text='sheet value'))
+		row.addElement(cell)
+		table.addElement(row)
+		doc.getElementsByType(Spreadsheet)[0].addElement(table)
+
+		stray_text = Text()
+		stray_table = Table(name='Stray')
+		stray_row = TableRow()
+		stray_cell = TableCell(valuetype='string')
+		stray_cell.addElement(P(text='print header'))
+		stray_row.addElement(stray_cell)
+		stray_table.addElement(stray_row)
+		stray_text.addElement(stray_table)
+		doc.getElementsByType(Body)[0].addElement(stray_text)
+
+		out = BytesIO()
+		doc.save(out)
+		out.seek(0)
+		result = _load_ods(out)
+		assert result == 'sheet value'
 
 
 class TestDecodeSourceOds:
