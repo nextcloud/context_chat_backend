@@ -63,7 +63,7 @@ jobs:
           pip install --upgrade pip setuptools wheel
           # use the cpu version of torch to not run out of space
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          sed -i '/torch(vision)?/d' requirements.txt
+          sed -Ei '/^(torch|torchvision)[[:space:]]*[><=~!]/d' requirements.txt
           pip install -r requirements_dev.txt
 
       - name: Run unit tests
