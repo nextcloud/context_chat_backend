@@ -33,7 +33,7 @@ def _make_ods(rows: list[list[tuple[str, dict]]]) -> BytesIO:
 			cell.addElement(P(text=text))
 			row.addElement(cell)
 		table.addElement(row)
-	doc.spreadsheet.addElement(table)
+	doc.spreadsheet.addElement(table)  # pyright: ignore[reportAttributeAccessIssue] - odfpy assigns .spreadsheet dynamically
 	out = BytesIO()
 	doc.save(out)
 	out.seek(0)
@@ -85,7 +85,7 @@ class TestLoadOds:
 			cell.addElement(P(text='a'))
 			row.addElement(cell)
 		table.addElement(row)
-		doc.spreadsheet.addElement(table)
+		doc.spreadsheet.addElement(table)  # pyright: ignore[reportAttributeAccessIssue] - odfpy assigns .spreadsheet dynamically
 		out = BytesIO()
 		doc.save(out)
 		out.seek(0)
@@ -110,7 +110,7 @@ class TestLoadOds:
 		cell.addElement(annotation)
 		row.addElement(cell)
 		table.addElement(row)
-		doc.spreadsheet.addElement(table)
+		doc.spreadsheet.addElement(table)  # pyright: ignore[reportAttributeAccessIssue] - odfpy assigns .spreadsheet dynamically
 		out = BytesIO()
 		doc.save(out)
 		out.seek(0)

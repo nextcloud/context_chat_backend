@@ -103,7 +103,7 @@ def _load_ods(file: BytesIO) -> str:
 	# extracting the rendered cell text keeps one bad cell from failing the file
 	doc = load_odf(file)
 	lines = []
-	for table in doc.spreadsheet.getElementsByType(Table):
+	for table in doc.getElementsByType(Table):
 		for row in table.getElementsByType(TableRow):
 			# repeated cells and rows must be emitted as many times as they
 			# appear, or later values end up under the wrong headers; blank
