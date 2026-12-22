@@ -58,12 +58,13 @@ jobs:
         with:
           python-version: '3.13'
 
-      # The repair runner only depends on the standard library, so the heavy
-      # runtime requirements are deliberately not installed here.
-      - name: Install pytest
+      - name: Install dependencies
         run: |
-          pip install --upgrade pip
-          pip install pytest
+          pip install --upgrade pip setuptools wheel
+          # use the cpu version of torch to not run out of space
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          sed -i '/torch(vision)?/d' requirements.txt
+          pip install -r requirements_dev.txt
 
       - name: Run unit tests
         run: pytest
