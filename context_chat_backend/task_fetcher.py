@@ -25,7 +25,6 @@ from .chain.types import ContextException, EnrichedSourceList, LLMOutput, ScopeL
 from .dyn_loader import LLMModelLoader, VectorDBLoader
 from .network_em import NetworkEmbeddings
 from .types import (
-	ActionsQueueItems,
 	ActionType,
 	AppRole,
 	EmbeddingException,
@@ -36,6 +35,7 @@ from .types import (
 	ReceivedFileItem,
 	SourceItem,
 	TConfig,
+	parse_action_items,
 )
 from .utils import SubprocessKilledError, exec_in_proc, get_app_role
 from .vectordb.service import (
@@ -321,10 +321,7 @@ def updates_processing_thread(app_config: TConfig, app_enabled: Event) -> None:
 				params={ 'n': app_config.actions_batch_size }
 			)
 
-			try:
-				q_items: ActionsQueueItems = ActionsQueueItems.model_validate(q_items_res)
-			except ValidationError as e:
-				raise Exception(f'Error validating queue items response: {e}\nResponse content: {q_items_res}') from e
+			action_items, invalid_ids = parse_action_items(q_items_res)
 		except (
 			niquests.exceptions.ConnectionError,
 			niquests.exceptions.Timeout,
@@ -337,14 +334,17 @@ def updates_processing_thread(app_config: TConfig, app_enabled: Event) -> None:
 			THREAD_STOP_EVENT.wait(5)
 			continue
 
-		if not q_items.actions:
+		if not action_items and not invalid_ids:
 			LOGGER.debug('No updates to process')
 			THREAD_STOP_EVENT.wait(POLLING_COOLDOWN)
 			continue
 
+		# unparseable rows are left in the queue: their request may still be
+		# valid data (e.g. a pending deletion), so they stay for remediation
+		# rather than being acknowledged and silently dropped
 		processed_event_ids = []
 		errored_events = {}
-		for i, (db_id, action_item) in enumerate(q_items.actions.items()):
+		for i, (db_id, action_item) in enumerate(action_items.items()):
 			try:
 				match action_item.type:
 					case ActionType.DELETE_SOURCE_IDS:

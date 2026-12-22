@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
+import logging
 import re
 from collections.abc import Mapping
 from enum import StrEnum
@@ -13,6 +14,7 @@ from pydantic import (
 	AfterValidator,
 	BaseModel,
 	Discriminator,
+	TypeAdapter,
 	ValidationError,
 	computed_field,
 	field_validator,
@@ -398,3 +400,58 @@ ActionsQueueItem = Annotated[
 
 class ActionsQueueItems(BaseModel):
 	actions: Mapping[int, ActionsQueueItem]
+
+
+_ACTION_ITEM_ADAPTER = TypeAdapter(ActionsQueueItem)
+_logger = logging.getLogger('ccb.types')
+
+# Bare provider ids queued before the PHP side started writing full
+# appId__providerId keys. Only ids verified against the provider's own
+# registration belong here — never guess a mapping for an unknown id.
+LEGACY_PROVIDER_ID_REPAIRS = {
+	'bookmarks': 'bookmarks__bookmarks',
+}
+
+
+def _repair_legacy_provider_id(raw_item: Any) -> bool:
+	if not isinstance(raw_item, dict):
+		return False
+	if raw_item.get('type') != ActionType.DELETE_PROVIDER_ID:
+		return False
+	payload = raw_item.get('payload')
+	if not isinstance(payload, dict):
+		return False
+	repaired = LEGACY_PROVIDER_ID_REPAIRS.get(payload.get('providerId'))
+	if repaired is None:
+		return False
+	payload['providerId'] = repaired
+	return True
+
+
+def parse_action_items(response: Any) -> tuple[dict[int, ActionsQueueItem], list[int]]:
+	'''
+	Validates each queued action individually instead of the whole batch at
+	once: a single malformed row must not stall the queue. Legacy-format rows
+	that can be verified are repaired in place; the rest are skipped and left
+	in the queue for remediation — the caller must not acknowledge them, since
+	their cleanup request still stands.
+	'''
+	items: dict[int, ActionsQueueItem] = {}
+	invalid_ids: list[int] = []
+	for db_id, raw_item in (response.get('actions') or {}).items():
+		try:
+			items[int(db_id)] = _ACTION_ITEM_ADAPTER.validate_python(raw_item)
+		except (ValidationError, ValueError):
+			if _repair_legacy_provider_id(raw_item):
+				try:
+					items[int(db_id)] = _ACTION_ITEM_ADAPTER.validate_python(raw_item)
+					_logger.info('Repaired legacy delete_provider_id payload', extra={ 'db_id': db_id })
+					continue
+				except (ValidationError, ValueError):
+					pass
+			_logger.warning(
+				'Skipping invalid actions queue item; leaving in queue for remediation',
+				extra={ 'db_id': db_id },
+			)
+			invalid_ids.append(int(db_id))
+	return items, invalid_ids
