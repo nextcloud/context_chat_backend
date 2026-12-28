@@ -4,6 +4,7 @@
 #
 import logging
 import os
+import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from time import perf_counter_ns
@@ -155,6 +156,39 @@ class VectorDB(BaseVectorDB):
 			except Exception as e:
 				raise DbException('Error: getting a list of all users from access list') from e
 
+	def _add_chunks(self, documents: list[Document], session: orm.Session) -> list[str]:
+		"""
+		Embeds the chunks and inserts them with the given session without committing, so they
+		can be committed together with the docs row that references them.
+		"""
+		texts = [doc.page_content for doc in documents]
+		embeddings = self.client.embeddings.embed_documents(texts)
+		ids = [doc.id or str(uuid.uuid4()) for doc in documents]
+
+		collection = self.client.get_collection(session)
+		if not collection:
+			raise DbException('Collection not found')
+
+		stmt = postgresql_dialects.insert(self.client.EmbeddingStore).values([
+			{
+				'id': chunk_id,
+				'collection_id': collection.uuid,
+				'embedding': embedding,
+				'document': text,
+				'cmetadata': doc.metadata or {},
+			}
+			for text, embedding, doc, chunk_id in zip(texts, embeddings, documents, ids, strict=True)
+		])
+		session.execute(stmt.on_conflict_do_update(
+			index_elements=['id'],
+			set_={
+				'embedding': stmt.excluded.embedding,
+				'document': stmt.excluded.document,
+				'cmetadata': stmt.excluded.cmetadata,
+			},
+		))
+		return ids
+
 	def add_indocuments(self, indocuments: Mapping[int, InDocument]) -> Mapping[int, IndexingError | None]:
 		"""
 		Raises
@@ -183,7 +217,7 @@ class VectorDB(BaseVectorDB):
 							batch_num, num_batches, len(indoc.documents[i:i+batch_size]), indoc.source_id,
 						)
 						t0 = perf_counter_ns()
-						chunk_ids.extend(self.client.add_documents(indoc.documents[i:i+batch_size]))
+						chunk_ids.extend(self._add_chunks(indoc.documents[i:i+batch_size], session))
 						elapsed_ms = (perf_counter_ns() - t0) / 1e6
 						logger.debug(
 							'Embedding batch %d/%d for source %s completed in %.2f ms',
@@ -204,6 +238,7 @@ class VectorDB(BaseVectorDB):
 							raise
 
 						# it's already in the db, continue updating the access
+						session.rollback()
 						logger.debug(
 							'Unique violation: document already exists in the database',
 							exc_info=ie,
@@ -214,6 +249,7 @@ class VectorDB(BaseVectorDB):
 					results[php_db_id] = None
 					session.commit()
 				except SafeDbException as e:
+					session.rollback()
 					# for when the source_id is not found. This here can be an error in the DB
 					# and the source should be retried later
 					logger.exception('Error adding documents to vectordb', exc_info=e, extra={
@@ -225,6 +261,7 @@ class VectorDB(BaseVectorDB):
 					)
 					continue
 				except DocErrorEmbeddingException as e:
+					session.rollback()
 					logger.warning(
 						'Error adding documents to vectordb, server failed to index it, it will not be retried',
 						exc_info=e,
@@ -236,10 +273,12 @@ class VectorDB(BaseVectorDB):
 					)
 					continue
 				except FatalEmbeddingException as e:
+					session.rollback()
 					raise EmbeddingException(
 						f'Fatal error while embedding documents for source {indoc.source_id}: {e}'
 					) from e
 				except (RetryableEmbeddingException, EmbeddingException) as e:
+					session.rollback()
 					# temporary error, continue with the next document
 					logger.warning('Error adding documents to vectordb, should be retried later.', exc_info=e, extra={
 						'source_id': indoc.source_id,
@@ -250,6 +289,7 @@ class VectorDB(BaseVectorDB):
 					)
 					continue
 				except Exception as e:
+					session.rollback()
 					logger.exception('Error adding documents to vectordb', exc_info=e, extra={
 						'source_id': indoc.source_id,
 					})
