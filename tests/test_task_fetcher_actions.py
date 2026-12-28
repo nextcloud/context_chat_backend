@@ -25,9 +25,11 @@ def test_parse_action_items_keeps_valid_items():
 	assert invalid_ids == []
 
 
-def test_parse_action_items_repairs_legacy_bookmarks_provider():
-	'''A delete_provider_id queued with the legacy bare id `bookmarks` is
-	repaired to the verified full key and dispatched normally.'''
+def test_parse_action_items_skips_legacy_bookmarks_provider():
+	'''A delete_provider_id queued with the legacy bare id `bookmarks` is not
+	repaired: the content may have been re-imported since it was queued, so
+	running the stale delete could remove live data. It is skipped like any
+	other invalid row.'''
 	response = _response({
 		'1254': {
 			'id': 1254,
@@ -38,9 +40,8 @@ def test_parse_action_items_repairs_legacy_bookmarks_provider():
 
 	items, invalid_ids = parse_action_items(response)
 
-	assert list(items) == [1254]
-	assert items[1254].payload.providerId == 'bookmarks__bookmarks'
-	assert invalid_ids == []
+	assert items == {}
+	assert invalid_ids == [1254]
 
 
 def test_parse_action_items_skips_only_the_malformed_row():

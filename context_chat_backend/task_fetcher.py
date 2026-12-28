@@ -339,6 +339,12 @@ def updates_processing_thread(app_config: TConfig, app_enabled: Event) -> None:
 			THREAD_STOP_EVENT.wait(POLLING_COOLDOWN)
 			continue
 
+		if not action_items:
+			# the batch held only unparseable rows, and nothing is reported
+			# for them: without a wait the loop would reask immediately
+			THREAD_STOP_EVENT.wait(POLLING_COOLDOWN)
+			continue
+
 		# unparseable rows are left in the queue: their request may still be
 		# valid data (e.g. a pending deletion), so they stay for remediation
 		# rather than being acknowledged and silently dropped
