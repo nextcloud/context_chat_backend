@@ -100,7 +100,7 @@ def enabled_handler(enabled: bool, nc: NextcloudApp | AsyncNextcloudApp) -> str:
 			search_tasktype = TaskType(
 				id=SEARCH_TASKTYPE_ID,
 				name='Context Chat search',
-				description='Search with Context Chat.',
+				description='Search your data.',
 				input_shape=[
 					ShapeDescriptor(
 						name='prompt',
@@ -124,7 +124,7 @@ def enabled_handler(enabled: bool, nc: NextcloudApp | AsyncNextcloudApp) -> str:
 					),
 					ShapeDescriptor(
 						name='limit',
-						description='Maximum number of results returned by Context Chat',
+						description='Maximum number of results',
 						shape_type=ShapeType.NUMBER,
 					),
 				],
